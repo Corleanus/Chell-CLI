@@ -10,11 +10,19 @@ Remote terminal streaming and AI agent session management. Stream your terminal,
 curl -fsSL https://raw.githubusercontent.com/Cerulin/Chell-CLI-Releases/main/install/install.sh | bash
 ```
 
+**Windows (CMD):**
+
+```cmd
+powershell -c "irm https://raw.githubusercontent.com/Cerulin/Chell-CLI-Releases/main/install/install.ps1 | iex"
+```
+
 **Windows (PowerShell):**
 
 ```powershell
 irm https://raw.githubusercontent.com/Cerulin/Chell-CLI-Releases/main/install/install.ps1 | iex
 ```
+
+Pre-built binaries are available on the [releases page](https://github.com/Cerulin/Chell-CLI-Releases/releases).
 
 ### Supported Platforms
 
