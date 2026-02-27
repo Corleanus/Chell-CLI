@@ -1,0 +1,168 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    name: Create Release
+    steps:
+      - name: Determine tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create release on public repo
+        run: |
+          gh release view "$TAG" --repo Cerulin/Chell-CLI-releases > /dev/null 2>&1 && \
+            gh release delete "$TAG" --repo Cerulin/Chell-CLI-releases --yes || true
+          gh release create "$TAG" \
+            --repo Cerulin/Chell-CLI-releases \
+            --title "$TAG" \
+            --notes "## Chell CLI $TAG
+
+          ### Downloads
+          | Platform | Binary |
+          |----------|--------|
+          | Linux x86_64 | \`chell-linux-amd64\` |
+          | Linux ARM64 | \`chell-linux-arm64\` |
+          | macOS ARM64 | \`chell-darwin-arm64\` |
+          | macOS x86_64 | \`chell-darwin-amd64\` |
+          | Windows x86_64 | \`chell-windows-amd64.exe\` |
+
+          ### Verify
+          \`\`\`bash
+          sha256sum -c checksums.sha256
+          \`\`\`"
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+
+  build:
+    needs: create-release
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-latest
+            binary: chell-linux-amd64
+            upx: true
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-latest
+            binary: chell-linux-arm64
+            upx: true
+          - target: aarch64-apple-darwin
+            runner: [self-hosted, macOS, ARM64]
+            binary: chell-darwin-arm64
+            upx: false
+          - target: x86_64-apple-darwin
+            runner: [self-hosted, macOS, X64]
+            binary: chell-darwin-amd64
+            upx: false
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            binary: chell-windows-amd64.exe
+            upx: false
+
+    runs-on: ${{ matrix.runner }}
+    name: Build ${{ matrix.binary }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo registry and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ matrix.target }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ matrix.target }}-cargo-
+
+      - name: Install cross-compiler (Linux ARM64)
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }}
+        env:
+          NOTIFICATIONS_API_KEY: ${{ secrets.NOTIFICATIONS_API_KEY }}
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+
+      - name: Rename binary (Unix)
+        if: runner.os != 'Windows'
+        run: cp target/${{ matrix.target }}/release/chell ${{ matrix.binary }}
+
+      - name: Rename binary (Windows)
+        if: runner.os == 'Windows'
+        run: Copy-Item "target\${{ matrix.target }}\release\chell.exe" "${{ matrix.binary }}"
+
+      # TODO: Windows code signing
+
+      - name: Install UPX (Linux)
+        if: matrix.upx && runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y upx
+
+      - name: Install UPX (Windows)
+        if: matrix.upx && runner.os == 'Windows'
+        run: choco install upx -y
+
+      - name: Compress with UPX
+        if: matrix.upx
+        run: upx --best --lzma ${{ matrix.binary }}
+
+      - name: Upload binary to release
+        shell: bash
+        run: gh release upload "$TAG" "${{ matrix.binary }}" --repo Cerulin/Chell-CLI-releases --clobber
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+
+  checksums:
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
+    name: Generate Checksums
+
+    steps:
+      - name: Download all release binaries
+        run: gh release download "$TAG" --repo Cerulin/Chell-CLI-releases --dir release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+
+      - name: Generate and upload checksums
+        run: |
+          cd release
+          sha256sum * > checksums.sha256
+          cat checksums.sha256
+          gh release upload "$TAG" checksums.sha256 --repo Cerulin/Chell-CLI-releases --clobber
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}

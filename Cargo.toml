@@ -1,0 +1,83 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/chell-crypto",
+    "crates/chell-notifications",
+    "crates/chell-relay",
+    "crates/chell-terminal",
+    "crates/chell-cli",
+]
+
+[workspace.package]
+version = "1.0.10"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[workspace.dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# HTTP
+reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+
+# WebSocket (for manual Socket.IO protocol)
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-native-roots"] }
+serde_urlencoded = "0.7"
+
+# SSH (terminal transport)
+russh = "0.48"
+russh-keys = "0.48"
+tokio-util = { version = "0.7", features = ["compat"] }
+async-trait = "0.1"
+
+# Crypto
+xsalsa20poly1305 = "0.9"
+
+# PTY
+portable-pty = "0.8"
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Encoding
+base64 = "0.22"
+
+# Random
+rand = "0.8"
+
+# Terminal
+crossterm = "0.28"
+vt100 = "0.15"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+# Error handling
+anyhow = "1"
+thiserror = "2"
+
+# Utilities
+open = "5"
+gethostname = "0.5"
+directories = "6"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+url = "2"
+
+# Internal crates
+chell-crypto = { path = "crates/chell-crypto" }
+chell-notifications = { path = "crates/chell-notifications" }
+chell-relay = { path = "crates/chell-relay" }
+chell-terminal = { path = "crates/chell-terminal" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
